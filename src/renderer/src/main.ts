@@ -538,6 +538,9 @@ sourceEl.addEventListener('keydown', (e) => {
 })
 
 // ---------- 大纲 ----------
+const outlineSearchInput = $<HTMLInputElement>('outline-search-input')
+outlineSearchInput.oninput = renderOutline
+
 function renderOutline() {
   outlineEl.innerHTML = ''
   type H = { level: number; text: string; go: () => void }
@@ -570,7 +573,9 @@ function renderOutline() {
     return
   }
   const min = Math.min(...heads.map((h) => h.level))
+  const query = outlineSearchInput.value.trim().toLowerCase()
   for (const h of heads) {
+    if (!h.text.toLowerCase().includes(query)) continue
     const el = document.createElement('div')
     el.className = 'node heading h' + (h.level - min + 1)
     el.style.paddingLeft = `${16 + (h.level - min) * 14}px`
@@ -578,16 +583,21 @@ function renderOutline() {
     el.onclick = h.go
     outlineEl.appendChild(el)
   }
+  if (!outlineEl.childElementCount) outlineEl.innerHTML = '<div class="empty">没有匹配的标题</div>'
 }
 
-type SidePanel = 'files' | 'outline' | 'search'
-const panels: SidePanel[] = ['files', 'outline', 'search']
+type SidePanel = 'files' | 'outline'
+type FileSearchMode = 'name' | 'content'
+const panels: SidePanel[] = ['files', 'outline']
+const folderSearchMode = $<HTMLSelectElement>('folder-search-mode')
 const folderSearchInput = $<HTMLInputElement>('folder-search-input')
 const folderSearchResults = $('folder-search-results')
 const folderSearchStatus = $('folder-search-status')
+const fileSearchQueries = { name: '', content: '' }
+let fileSearchMode: FileSearchMode = 'name'
 let folderSearchRequest = 0
 
-function showPanel(name: SidePanel, focus = true) {
+function showPanel(name: SidePanel) {
   document.body.classList.remove('no-sidebar')
   for (const panel of panels) $(`panel-${panel}`).hidden = name !== panel
   document.querySelectorAll<HTMLButtonElement>('#side-tabs [data-panel]').forEach((button) => {
@@ -596,12 +606,34 @@ function showPanel(name: SidePanel, focus = true) {
     button.setAttribute('aria-pressed', String(selected))
   })
   localStorage.setItem('panel', name)
-  if (name === 'search' && focus) folderSearchInput.focus()
 }
 for (const panel of panels) {
   document.querySelector<HTMLButtonElement>(`#side-tabs [data-panel="${panel}"]`)!.onclick = () => showPanel(panel)
 }
-showPanel(panels.find(panel => panel === localStorage.getItem('panel')) ?? 'files', false)
+showPanel(localStorage.getItem('panel') === 'outline' ? 'outline' : 'files')
+
+function setFileSearchMode(mode: FileSearchMode) {
+  if (fileSearchMode === mode) return
+  fileSearchQueries[fileSearchMode] = folderSearchInput.value
+  fileSearchMode = mode
+  const content = mode === 'content'
+  const label = content ? '搜索正文' : '筛选文件名'
+  folderSearchMode.value = mode
+  folderSearchInput.value = fileSearchQueries[mode]
+  folderSearchInput.maxLength = content ? 200 : 255
+  folderSearchInput.placeholder = label
+  folderSearchInput.setAttribute('aria-label', label)
+  $('folder-search-submit').hidden = !content
+  $('folder-search-content').hidden = !content
+  treeEl.hidden = content
+}
+
+folderSearchMode.onchange = () => setFileSearchMode(folderSearchMode.value === 'content' ? 'content' : 'name')
+folderSearchInput.oninput = () => {
+  fileSearchQueries[fileSearchMode] = folderSearchInput.value
+  if (fileSearchMode === 'content') return resetFolderSearch()
+  if (folder) refreshTree()
+}
 
 function resetFolderSearch() {
   highlightStore()?.delete(HL_FOLDER)
@@ -612,6 +644,7 @@ function resetFolderSearch() {
 
 $('folder-search-form').onsubmit = async (event) => {
   event.preventDefault()
+  if (fileSearchMode !== 'content') return
   const request = ++folderSearchRequest
   const query = folderSearchInput.value.trim()
   highlightStore()?.delete(HL_FOLDER)
@@ -756,6 +789,7 @@ function revealSourceRange(from: number, to: number) {
 // ---------- 侧边栏目录树 ----------
 // 记住展开状态，重建树时保持（新建子项后能立刻看到）
 const expanded = new Set<string>()
+let folderTree: TreeNode[] = []
 
 // 目录名放到底部操作栏（Typora 也是这个位置），面板顶部不再有标题行
 function setFolderLabel(dir: string | null) {
@@ -766,6 +800,7 @@ function setFolderLabel(dir: string | null) {
 
 function showEmptyTree() {
   setFolderLabel(null)
+  folderTree = []
   resetFolderSearch()
   treeEl.innerHTML = '<div class="tree-empty">右键可新建，Ctrl+Shift+O 打开文件夹</div>'
 }
@@ -786,10 +821,17 @@ async function loadFolder(dir: string) {
     resetFolderSearch()
   }
   setFolderLabel(dir)
-  treeEl.innerHTML = ''
-  treeEl.appendChild(renderTree(tree))
-  highlightActive()
+  folderTree = tree
+  refreshTree()
   localStorage.setItem('folder', dir)
+}
+
+function refreshTree() {
+  const query = fileSearchQueries.name.trim().toLowerCase()
+  const tree = renderTree(folderTree, query)
+  treeEl.replaceChildren(tree)
+  if (query && !tree.childElementCount) treeEl.innerHTML = '<div class="tree-empty">没有匹配的文件</div>'
+  highlightActive()
 }
 
 const ICON_FOLDER =
@@ -797,12 +839,14 @@ const ICON_FOLDER =
 const ICON_FILE =
   '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"><path d="M4.2 1.9h4.9L12.8 5.6v8.5a1 1 0 0 1-1 1H4.2a1 1 0 0 1-1-1V2.9a1 1 0 0 1 1-1z"/><path d="M9 2.1v3.6h3.7"/></svg>'
 
-function renderTree(nodes: TreeNode[]): HTMLElement {
+function renderTree(nodes: TreeNode[], query: string): HTMLElement {
   const ul = document.createElement('ul')
   for (const n of nodes) {
+    const child = n.children ? renderTree(n.children, query) : null
+    if (query && !(child ? child.childElementCount : n.name.toLowerCase().includes(query))) continue
     const li = document.createElement('li')
-    const isDir = !!n.children
-    const open = expanded.has(n.path)
+    const isDir = child !== null
+    const open = !!query || expanded.has(n.path)
     const row = document.createElement('div')
     row.className = 'node ' + (isDir ? 'dir' : 'file')
     row.dataset.path = n.path
@@ -817,14 +861,15 @@ function renderTree(nodes: TreeNode[]): HTMLElement {
     label.textContent = n.name
     row.append(caret, icon, label)
     li.appendChild(row)
-    if (isDir) {
-      const child = renderTree(n.children!)
+    if (child) {
       child.hidden = !open
       li.appendChild(child)
       row.onclick = () => {
-        const nowOpen = !expanded.has(n.path)
-        if (nowOpen) expanded.add(n.path)
-        else expanded.delete(n.path)
+        const nowOpen = child.hidden
+        if (!query) {
+          if (nowOpen) expanded.add(n.path)
+          else expanded.delete(n.path)
+        }
         child.hidden = !nowOpen
         caret.classList.toggle('open', nowOpen)
       }
@@ -1050,6 +1095,7 @@ async function createNode(targetDir: string | null, kind: 'file' | 'dir') {
   }
   if (targetDir) expandTo(dir) // 根目录已存在时，把到目标目录的链路展开
   await loadFolder(folder ?? dir)
+  setFileSearchMode('name')
   showPanel('files')
   if (kind === 'file' && r.path) await openPath(r.path)
 }
@@ -1586,7 +1632,10 @@ api.on('menu', async (cmd: string) => {
     case 'save-as': return saveAs()
     case 'export-html': return exportDoc('html')
     case 'export-pdf': return exportDoc('pdf')
-    case 'search-folder': return showPanel('search')
+    case 'search-folder':
+      showPanel('files')
+      setFileSearchMode('content')
+      return folderSearchInput.focus()
     case 'find': return openFind(false)
     case 'replace': return openFind(true)
     case 'find-next': return gotoHit(1)
@@ -1596,7 +1645,9 @@ api.on('menu', async (cmd: string) => {
     case 'toggle-sidebar': return document.body.classList.toggle('no-sidebar')
     case 'toggle-outline': return showPanel($('panel-outline').hidden ? 'outline' : 'files')
     case 'show-outline': return showPanel('outline')
-    case 'show-files': return showPanel('files')
+    case 'show-files':
+      setFileSearchMode('name')
+      return showPanel('files')
     case 'toggle-source': return toggleSource()
   }
 })

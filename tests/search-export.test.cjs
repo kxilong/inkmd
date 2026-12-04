@@ -32,6 +32,11 @@ if (process.versions.electron) {
     const js = code => wc.executeJavaScript(code)
     const click = selector => js('document.querySelector(' + JSON.stringify(selector) + ').click()')
     const send = command => wc.send('menu', command)
+    const setInput = (selector, value) => js(`(() => {
+      const input = document.querySelector(${JSON.stringify(selector)})
+      input.value = ${JSON.stringify(value)}
+      input.dispatchEvent(new Event('input'))
+    })()`)
     await until(() => js("!!document.querySelector('.ProseMirror')"), 'editor startup')
     if (scenario === 'app-name') {
       assert.match(BrowserWindow.fromWebContents(wc).getTitle(), / - Inkmd$/)
@@ -77,11 +82,63 @@ if (process.versions.electron) {
       }
       return
     }
+    if (scenario === 'sidebar-search') {
+      const fileNames = () => js("[...document.querySelectorAll('#tree .node.file')].filter(row => row.getClientRects().length).map(row => row.textContent)")
+      const headings = () => js("[...document.querySelectorAll('#outline .heading')].map(row => row.textContent)")
+      assert.deepEqual(await js("[...document.querySelectorAll('#side-tabs [data-panel]')].map(button => button.textContent)"), ['文件', '大纲'])
+      assert.equal(await js("document.querySelector('#folder-search-mode').value"), 'name', 'name search is the default')
+      await click('#btn-open-folder')
+      await until(() => js("document.querySelector('#filebar-name').textContent === '文稿'"), 'open test folder')
+      const originalFiles = await fileNames()
+      assert.ok(!originalFiles.includes('回顾.markdown'), 'nested folder starts collapsed')
+      await setInput('#folder-search-input', ' MARKDOWN ')
+      assert.deepEqual(await fileNames(), ['回顾.markdown'], 'name matching reveals collapsed ancestors')
+      await click('#tree .node.file')
+      await until(() => js("document.querySelector('.tab.on').textContent.includes('回顾.markdown')"), 'open a filtered file')
+      await setInput('#folder-search-input', '目录目标')
+      assert.deepEqual(await fileNames(), [])
+      assert.match(await js("document.querySelector('#tree').textContent"), /没有匹配/)
+      await setInput('#folder-search-input', '')
+      assert.deepEqual(await fileNames(), originalFiles, 'clearing restores the original tree and expansion state')
+
+      wc.send('open-path', path.join(docs, '目录.md'))
+      await until(() => js("document.querySelector('.ProseMirror h2')?.textContent === 'Release 记录'"), 'open headings fixture')
+      await click('[data-panel=outline]')
+      assert.deepEqual(await headings(), ['项目总览', 'Release 记录'])
+      await setInput('#outline-search-input', ' release ')
+      assert.deepEqual(await headings(), ['Release 记录'])
+      await click('#outline .heading')
+      await until(() => js("document.querySelector('#main').scrollTop > 0"), 'jump to the heading in the visual editor')
+      await setInput('#outline-search-input', '不存在')
+      assert.match(await js("document.querySelector('#outline').textContent"), /没有匹配/)
+      await setInput('#outline-search-input', '')
+      assert.deepEqual(await headings(), ['项目总览', 'Release 记录'])
+      send('toggle-source')
+      await until(() => js("!document.querySelector('#source').hidden"), 'source mode')
+      await setInput('#outline-search-input', '记录')
+      assert.deepEqual(await headings(), ['Release 记录'])
+      await click('#outline .heading')
+      assert.ok(await js("document.querySelector('#source').value.slice(document.querySelector('#source').selectionStart).startsWith('## Release 记录')"))
+
+      send('toggle-sidebar')
+      await until(() => js("document.body.classList.contains('no-sidebar')"), 'sidebar is hidden')
+      const searchShortcut = Menu.getApplicationMenu().items
+        .flatMap(item => item.submenu?.items ?? [])
+        .find(item => item.accelerator === 'CmdOrCtrl+Shift+F')
+      assert.ok(searchShortcut, 'directory search keeps its shortcut')
+      searchShortcut.click(searchShortcut, BrowserWindow.fromWebContents(wc))
+      await until(() => js("document.querySelector('#folder-search-mode').value === 'content' && document.activeElement.id === 'folder-search-input'"), 'search shortcut opens and focuses File content search')
+      assert.equal(await js("document.querySelector('#side-tabs .on').textContent"), '文件')
+      assert.equal(await js("document.body.classList.contains('no-sidebar')"), false)
+      await js("(() => { const mode = document.querySelector('#folder-search-mode'); mode.value = 'name'; mode.dispatchEvent(new Event('change')) })()")
+      assert.deepEqual(await fileNames(), originalFiles, 'switching back to filename mode restores the tree')
+      return
+    }
     if (scenario === 'search') {
       await click('#btn-open-folder')
       await until(() => js("document.querySelector('#filebar-name').textContent === '文稿'"), 'open test folder')
-      assert.equal(await js("!!document.querySelector('[data-panel=search]')"), true, 'folder search in sidebar')
-      await click('[data-panel=search]')
+      await js("(() => { const mode = document.querySelector('#folder-search-mode'); mode.value = 'content'; mode.dispatchEvent(new Event('change')) })()")
+      assert.ok(await js("document.querySelector('#folder-search-status').getClientRects().length > 0"), 'content search is visible inside Files')
       await js("document.querySelector('#folder-search-input').value = '目标'; document.querySelector('#folder-search-form').requestSubmit()")
       const results = () => js("[...document.querySelectorAll('#folder-search-results button')].map(b => b.textContent)")
       await until(async () => (await results()).length === 6, 'six hits in Markdown files only')
@@ -135,6 +192,8 @@ if (process.versions.electron) {
       await fs.appendFile(docPath, '新增无关内容\n')
       await js("document.querySelector('#folder-search-results button').click()")
       await until(() => js("document.querySelector('#folder-search-status').textContent.includes('文件内容已变化')"), 'stale search result prompts a fresh search')
+      await setInput('#folder-search-input', '')
+      assert.deepEqual(await results(), [], 'clearing the content query clears stale hits')
       return
     }
 
@@ -197,6 +256,7 @@ if (process.versions.electron) {
     await Promise.all([
       fs.writeFile(path.join(docs, '笔记', '回顾.markdown'), '\r\n# 回顾\r\n📝甲目标乙 __目标__\r\nİABC.*\r\n\r\n' + '间隔段落\r\n\r\n'.repeat(60) + '[目标](https://example.com/目标)\r\n'),
       fs.writeFile(path.join(docs, '查找.md'), 'İABC banana\n\n甲**目标**乙\n'),
+      fs.writeFile(path.join(docs, '目录.md'), '# 项目总览\n\n' + '间隔段落\n\n'.repeat(60) + '## Release 记录\n\n章节内容\n'),
       fs.writeFile(path.join(docs, '首页.md'), '目录目标\nabcxyz'),
       fs.writeFile(path.join(docs, '.hidden', 'ignore.md'), '隐藏目标'),
       fs.writeFile(path.join(docs, '普通.txt'), '忽略目标'),
@@ -216,6 +276,7 @@ if (process.versions.electron) {
   test('source replace keeps offsets after Unicode letters', () => runElectron('find-unicode'))
   test('replace all uses non-overlapping matches', () => runElectron('find-overlap'))
   test('visual replace handles Unicode and matches across inline formatting', () => runElectron('find-visual'))
+  test('sidebar filters filenames and headings and opens content search from its shortcut', () => runElectron('sidebar-search'))
   test('folder search previews Markdown hits and jumps to their exact occurrences', () => runElectron('search'))
   test('HTML and PDF render formulas and keep local images with the export', () => runElectron('export'))
 }
