@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <title>inkmd</title>
+    <title>Inkmd</title>
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob: localfile:; style-src 'self' 'unsafe-inline'; font-src 'self' data:" />
     <link id="theme-css" rel="stylesheet" />
   </head>
@@ -12,13 +12,26 @@
         <div id="side-tabs">
           <button data-panel="files" class="on">文件</button>
           <button data-panel="outline">大纲</button>
+          <button data-panel="search" title="在文件夹中搜索（Ctrl+Shift+F）">搜索</button>
           <button id="btn-open-folder" title="打开文件夹"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></button>
         </div>
         <div id="panel-files" class="panel">
-          <div id="folder-name">未打开文件夹</div>
           <div id="tree"></div>
+          <div id="filebar">
+            <button id="btn-new-file" class="fb-btn" title="新建文件">+</button>
+            <span id="filebar-name"></span>
+            <button id="btn-file-more" class="fb-btn" title="新建目录 / 更多">⋮</button>
+          </div>
         </div>
         <div id="panel-outline" class="panel" hidden><div id="outline"></div></div>
+        <div id="panel-search" class="panel" hidden>
+          <form id="folder-search-form" role="search" aria-label="目录全文搜索">
+            <input id="folder-search-input" type="search" maxlength="200" spellcheck="false" aria-label="搜索 Markdown 内容" placeholder="搜索 Markdown" />
+            <button type="submit">搜索</button>
+          </form>
+          <p id="folder-search-status" role="status"></p>
+          <ul id="folder-search-results"></ul>
+        </div>
       </aside>
       <section id="content">
         <div id="tabbar"></div>
@@ -26,10 +39,34 @@
           <div id="editor"></div>
           <textarea id="source" spellcheck="false" hidden></textarea>
         </main>
+        <div id="findbar" hidden>
+          <div class="frow">
+            <input id="find-input" class="finput" placeholder="查找" spellcheck="false" />
+            <span id="find-count" class="fcount"></span>
+            <button id="find-prev" class="fbtn" title="上一个（Shift+Enter）">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14.5l6-6 6 6"/></svg>
+            </button>
+            <button id="find-next" class="fbtn" title="下一个（Enter / F3）">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5l6 6 6-6"/></svg>
+            </button>
+            <button id="find-replace-toggle" class="fbtn" title="展开 / 收起替换（Ctrl+H）">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h12.5l-2.8-2.8"/><path d="M20 16H7.5l2.8 2.8"/></svg>
+            </button>
+            <button id="find-close" class="fbtn" title="关闭（Esc）">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+          <div class="frow" id="replace-row" hidden>
+            <input id="replace-input" class="finput" placeholder="替换为" spellcheck="false" />
+            <button id="replace-one" class="fbtn text">替换</button>
+            <button id="replace-all" class="fbtn text">全部替换</button>
+          </div>
+        </div>
         <div id="statusbar">
           <button id="btn-sidebar" class="sb-btn" title="切换侧边栏 (Ctrl+Shift+L)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
           <button id="btn-source" class="sb-btn" title="源码模式 (Ctrl+/)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></button>
           <span id="status-path">未命名</span>
+          <span id="status-save"></span>
           <span id="status-update"></span>
           <span id="status-info"></span>
         </div>

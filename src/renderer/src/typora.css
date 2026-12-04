@@ -1,16 +1,6 @@
-/* ---------- 文档样式：参考 Typora 默认（GitHub）主题 ---------- */
+/* ---------- 文档样式：参考 Typora 默认（GitHub）主题 ----------
+   --md-* 各主题的取值在 themes.css 里定义，这里只把 Crepe 的组件色绑到 --md-* 上 */
 #editor .milkdown {
-  --md-text: #333;
-  --md-heading: #222;
-  --md-rule: #eee;
-  --md-quote: #777;
-  --md-quote-bar: #dfe2e5;
-  --md-table-border: #dfe2e5;
-  --md-table-head: #f6f8fa;
-  --md-table-zebra: #f8f8f8;
-  --md-code-bg: #f3f4f4;
-  --md-code-text: #333;
-  --md-link: #4183c4;
   --crepe-color-background: var(--bg);
   --crepe-color-on-background: var(--md-text);
   --crepe-color-inline-code: var(--md-code-text);
@@ -21,19 +11,6 @@
   --crepe-font-code: Consolas, 'Cascadia Code', 'Liberation Mono', Menlo, Courier, monospace;
   max-width: 920px;
   color: var(--md-text);
-}
-body.dark #editor .milkdown {
-  --md-text: #d4d4d4;
-  --md-heading: #eee;
-  --md-rule: #3a3a3a;
-  --md-quote: #9a9a9a;
-  --md-quote-bar: #4a4a4a;
-  --md-table-border: #444;
-  --md-table-head: #2a2d2e;
-  --md-table-zebra: #262626;
-  --md-code-bg: #2d2d2d;
-  --md-code-text: #e6e6e6;
-  --md-link: #6aa9e9;
 }
 
 #editor .milkdown .ProseMirror {

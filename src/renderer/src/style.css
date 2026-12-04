@@ -1,13 +1,5 @@
 * { box-sizing: border-box; }
-/* 配色参考 Typora 默认主题：白底、浅灰侧栏、深灰文字、黑色选中下划线 */
-:root {
-  --bg: #fff; --side: #fafafa; --border: #eee; --text: #333; --muted: #8a8a8a;
-  --hover: #f0f0f0; --active-bg: #eaeaea; --active-fg: #222; --accent: #333; --tab: #fafafa;
-}
-body.dark {
-  --bg: #1f1f1f; --side: #252526; --border: #2f2f2f; --text: #d4d4d4; --muted: #8a8a8a;
-  --hover: #2c2c2c; --active-bg: #333; --active-fg: #f0f0f0; --accent: #d4d4d4; --tab: #252526;
-}
+/* 配色（--bg / --side / --text / --md-* 等）统一在 themes.css 里按主题定义，这里只管结构与布局 */
 html, body { margin: 0; height: 100%; font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif; background: var(--bg); color: var(--text); }
 body { display: flex; flex-direction: column; }
 button { font-family: inherit; }
@@ -22,20 +14,92 @@ body.no-sidebar #sidebar { display: none; }
 #side-tabs button.on { color: var(--active-fg); font-weight: 700; border-bottom-color: var(--accent); }
 #side-tabs #btn-open-folder { flex: 0 0 28px; margin: 0 0 0 4px; display: flex; align-items: center; justify-content: center; border-bottom: none; }
 .panel { flex: 1; overflow: auto; font-size: 14px; padding-top: 10px; }
-#folder-name { padding: 4px 16px 6px; font-weight: 700; color: var(--text); font-size: 13px; }
-#tree ul { list-style: none; margin: 0; padding-left: 12px; }
+/* 文件面板：树自己滚动，底部固定一条操作栏（参考 Typora 的 + / 目录名 / ⋮） */
+#panel-files { display: flex; flex-direction: column; overflow: hidden; }
+#panel-files[hidden], #panel-outline[hidden] { display: none; }
+#tree { flex: 1; overflow: auto; }
+#filebar { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; padding: 3px 6px; border-top: 1px solid var(--border); }
+.fb-btn { width: 24px; height: 22px; display: flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; }
+.fb-btn:hover { background: var(--hover); color: var(--text); }
+#filebar-name { flex: 1; min-width: 0; margin: 0 4px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-empty { padding: 10px 12px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+#tree ul { list-style: none; margin: 0; padding-left: 14px; }
 #tree > ul { padding-left: 4px; }
-.node { padding: 4px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; line-height: 1.5; color: var(--text); }
+/* 每一行：折叠三角 + 图标 + 名字；文件行用等宽占位对齐图标 */
+.node { display: flex; align-items: center; gap: 5px; padding: 4px 10px; cursor: pointer; white-space: nowrap; margin: 0; line-height: 1.5; color: var(--text); }
+.node .label { overflow: hidden; text-overflow: ellipsis; }
+.node .caret, .node .caret-space { flex: 0 0 14px; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center; }
+.node .caret { color: var(--muted); }
+.node .caret::before { content: ''; width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform 0.12s ease; }
+.node .caret.open::before { transform: rotate(90deg); }
+.node .node-icon { flex: 0 0 16px; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; color: var(--tree-file); }
+.node .node-icon.dir { color: var(--tree-folder); }
+.node .node-icon svg { display: block; }
 .node:hover { background: var(--hover); }
 .node.active { background: var(--active-bg); color: var(--active-fg); font-weight: 600; }
-.node.dir { color: var(--muted); }
+.node.dir { color: var(--text); }
 #outline { padding: 0 0 12px; }
 #outline .node.heading { white-space: normal; padding-top: 3px; padding-bottom: 3px; padding-right: 12px; }
 #outline .node.h1 { font-weight: 700; }
 #outline .empty { padding: 12px 16px; color: var(--muted); }
 
+/* 目录搜索 */
+#panel-search { display: flex; flex-direction: column; overflow: hidden; }
+#panel-search[hidden] { display: none; }
+#folder-search-form { display: flex; gap: 6px; margin: 0 10px; }
+#folder-search-form input, #folder-search-form button { border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; }
+#folder-search-form input { min-width: 0; flex: 1; padding: 5px 7px; }
+#folder-search-form button { flex-shrink: 0; padding: 4px 8px; cursor: pointer; }
+#folder-search-form button:hover { background: var(--hover); }
+#folder-search-status { margin: 8px 12px; color: var(--muted); font-size: 12px; }
+#folder-search-results { flex: 1; overflow: auto; list-style: none; padding: 0; margin: 0; }
+#folder-search-results button { display: block; width: 100%; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); padding: 8px 12px; text-align: left; cursor: pointer; }
+#folder-search-results button:hover, #folder-search-results button:focus-visible { background: var(--hover); }
+.search-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.search-preview { display: block; margin-top: 3px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.search-preview mark { background: var(--active-bg); color: var(--active-fg); font-weight: 700; }
+
+/* 目录树右键菜单 */
+.ctx-menu {
+  position: fixed; z-index: 60; min-width: 150px; padding: 5px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); font-size: 13px; color: var(--text);
+}
+.ctx-item { padding: 6px 10px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.ctx-item:hover { background: var(--hover); }
+.ctx-item.danger { color: #d9534f; }
+.ctx-item.danger:hover { background: rgba(217, 83, 79, 0.12); }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+
+/* 新建文件 / 目录时的命名弹窗 */
+.modal-mask {
+  position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-start; justify-content: center;
+  padding-top: 22vh; background: rgba(0, 0, 0, 0.18);
+}
+.modal {
+  width: 340px; padding: 16px; border-radius: 8px; background: var(--bg);
+  border: 1px solid var(--border); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.modal-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; color: var(--text); }
+.modal-text { font-size: 13px; line-height: 1.7; color: var(--text); white-space: pre-line; margin-bottom: 14px; }
+.modal input {
+  width: 100%; padding: 7px 9px; font: inherit; font-size: 13px; color: var(--text);
+  background: var(--side); border: 1px solid var(--border); border-radius: 4px; outline: none;
+}
+.modal input:focus { border-color: var(--accent); }
+.modal-error { min-height: 17px; padding-top: 4px; font-size: 12px; color: #d9534f; }
+.modal-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.modal-btns button {
+  padding: 5px 14px; font-size: 13px; cursor: pointer; color: var(--text);
+  background: var(--side); border: 1px solid var(--border); border-radius: 4px;
+}
+.modal-btns button:hover { background: var(--hover); }
+.modal-btns button.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.modal-btns button.danger { color: #fff; background: #d9534f; border-color: #d9534f; }
+.modal-btns button.danger:hover { background: #c9302c; border-color: #c9302c; }
+
 /* 标签栏：只有一个文件时隐藏 */
-#content { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+#content { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
 #tabbar { display: flex; background: var(--tab); border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
 #tabbar:empty, #tabbar.single { display: none; }
 .tab { display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 14px; font-size: 12px; cursor: pointer; border-right: 1px solid var(--border); white-space: nowrap; color: var(--muted); max-width: 200px; }
@@ -46,6 +110,8 @@ body.no-sidebar #sidebar { display: none; }
 
 #main { flex: 1; overflow: auto; min-height: 0; }
 #editor .milkdown { max-width: 920px; margin: 0 auto; }
+/* 隐藏段落左侧悬停浮出的块手柄（新增块 + 拖拽两点），/ 斜杠菜单与块类型菜单仍然可用 */
+.milkdown-block-handle { display: none !important; }
 #source { display: block; width: 100%; height: 100%; border: none; outline: none; resize: none; background: var(--bg); color: var(--text); padding: 32px max(24px, calc((100% - 920px) / 2)); font: 14px/1.7 Consolas, 'Cascadia Code', monospace; }
 
 /* 底栏：左边 ‹ 和 </>，右边字数 */
@@ -55,6 +121,8 @@ body.no-sidebar #sidebar { display: none; }
 body.no-sidebar #btn-sidebar svg { transform: rotate(180deg); }
 body.source-mode #btn-source { color: var(--text); background: var(--hover); }
 #status-path { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; opacity: 0.8; }
+#status-save { margin-left: 8px; white-space: nowrap; opacity: 0.75; }
+#status-save:empty { display: none; }
 #status-update { margin-left: auto; padding-right: 12px; }
 #status-info { margin-left: auto; white-space: nowrap; }
 #status-update:empty { display: none; }
@@ -70,3 +138,55 @@ body.dark { --sb-thumb: rgba(255, 255, 255, 0.16); --sb-thumb-hover: rgba(255, 2
 ::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
 #tabbar::-webkit-scrollbar { height: 4px; }
 #tabbar::-webkit-scrollbar-thumb { border: none; }
+
+/* ---------- 查找 / 替换条 ---------- */
+:root {
+  --find-border: rgba(0, 0, 0, 0.12);
+  --find-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --find-ring: rgba(0, 0, 0, 0.07);
+}
+body.dark {
+  --find-border: rgba(255, 255, 255, 0.14);
+  --find-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --find-ring: rgba(255, 255, 255, 0.1);
+}
+#findbar {
+  position: absolute; top: 10px; right: 22px; z-index: 55; width: 442px; padding: 10px;
+  border: 1px solid var(--find-border); border-radius: 10px; background: var(--bg);
+  box-shadow: var(--find-shadow); font-size: 14px;
+}
+#findbar .frow { display: flex; align-items: center; gap: 6px; }
+/* .frow 的 display:flex 会盖掉 hidden，必须显式收起来 */
+#findbar .frow[hidden] { display: none; }
+#findbar .frow + .frow { margin-top: 8px; }
+.finput {
+  flex: 1; min-width: 0; height: 36px; padding: 0 12px;
+  font: inherit; font-size: 14px; color: var(--text);
+  background: var(--side); border: 1px solid var(--find-border); border-radius: 8px; outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.finput::placeholder { color: var(--muted); }
+.finput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--find-ring); }
+.fcount {
+  min-width: 46px; font-size: 13px; color: var(--muted);
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.fcount.none { color: #d9534f; }
+.fbtn {
+  width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+  padding: 0; border: none; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.fbtn:hover { background: var(--hover); color: var(--text); }
+.fbtn.on { background: var(--active-bg); color: var(--active-fg); }
+.fbtn.text {
+  width: auto; height: 36px; padding: 0 14px; font-size: 13.5px; color: var(--text);
+  background: var(--side); border: 1px solid var(--find-border);
+}
+.fbtn.text:hover { background: var(--hover); }
+
+/* 命中高亮走 CSS Custom Highlight API，不改编辑器选区，避免打断输入 */
+::highlight(inkmd-find) { background-color: rgba(255, 199, 44, 0.4); }
+::highlight(inkmd-find-active), ::highlight(inkmd-folder-hit) { background-color: rgba(255, 149, 20, 0.85); color: #1a1a1a; }
+body.dark ::highlight(inkmd-find) { background-color: rgba(255, 199, 44, 0.28); }
+body.dark ::highlight(inkmd-find-active), body.dark ::highlight(inkmd-folder-hit) { background-color: rgba(255, 170, 40, 0.8); color: #111; }

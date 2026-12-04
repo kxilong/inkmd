@@ -1,15 +1,43 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, protocol, net, nativeTheme } from 'electron'
-import { join, extname, dirname, basename, isAbsolute } from 'node:path'
+import { join, extname, dirname, basename, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { marked } from 'marked'
-import { promises as fs } from 'node:fs'
+import { promises as fs, existsSync } from 'node:fs'
 import chokidar, { FSWatcher } from 'chokidar'
 import electronUpdater from 'electron-updater'
+import { searchFolder } from './folder-search'
+import { makeExportHtml } from './export'
+import { fileRevision } from './file-revision'
 const { autoUpdater } = electronUpdater
+
+// 主题：与 Typora 内置主题同名同序
+const THEMES = ['github', 'newsprint', 'night', 'pixyll', 'whitey'] as const
+type ThemeId = (typeof THEMES)[number]
+const THEME_LABEL: Record<ThemeId, string> = {
+  github: 'Github',
+  newsprint: 'Newsprint',
+  night: 'Night',
+  pixyll: 'Pixyll',
+  whitey: 'Whitey'
+}
+// 窗口底色：切换主题时同步，避免加载瞬间露出上一套配色
+const THEME_BG: Record<ThemeId, string> = {
+  github: '#ffffff',
+  newsprint: '#f3f2ee',
+  night: '#363b40',
+  pixyll: '#ffffff',
+  whitey: '#fefefe'
+}
 
 let win: BrowserWindow | null = null
 let watcher: FSWatcher | null = null
-let lastSelfWrite = 0
+
+// 窗口图标：打包后由 exe 内嵌资源提供，开发态需要显式指定，否则任务栏显示 Electron 默认图标
+function windowIcon(): string | undefined {
+  if (app.isPackaged) return undefined
+  const p = join(app.getAppPath(), 'build', 'icon.ico')
+  return existsSync(p) ? p : undefined
+}
 
 const MD_EXT = ['.md', '.markdown']
 
@@ -41,8 +69,9 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1200,
     height: 800,
-    title: 'inkmd',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f1f1f' : '#ffffff',
+    title: 'Inkmd',
+    icon: windowIcon(),
+    backgroundColor: THEME_BG.github,
     autoHideMenuBar: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -73,7 +102,8 @@ function send(ch: string) {
   win?.webContents.send('menu', ch)
 }
 
-let currentTheme: 'light' | 'dark' = 'light'
+let currentTheme: ThemeId = 'github'
+let autoSaveEnabled = true
 
 function buildMenu() {
   const f = (cmd: string) => () => send('fmt:' + cmd)
@@ -87,6 +117,17 @@ function buildMenu() {
         { type: 'separator' },
         { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
         { label: '另存为…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-as') },
+        { type: 'separator' },
+        {
+          label: '自动保存',
+          type: 'checkbox',
+          checked: autoSaveEnabled,
+          click: () => {
+            autoSaveEnabled = !autoSaveEnabled
+            win?.webContents.send('autosave', autoSaveEnabled)
+            buildMenu()
+          }
+        },
         { type: 'separator' },
         {
           label: '导出',
@@ -110,6 +151,11 @@ function buildMenu() {
         { role: 'copy', label: '复制' },
         { role: 'paste', label: '粘贴' },
         { role: 'pasteAndMatchStyle', label: '粘贴为纯文本' },
+        { type: 'separator' },
+        { label: '查找', accelerator: 'CmdOrCtrl+F', click: () => send('find') },
+        { label: '查找下一个', accelerator: 'F3', click: () => send('find-next') },
+        { label: '在文件夹中搜索', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('search-folder') },
+        { label: '替换', accelerator: 'CmdOrCtrl+H', click: () => send('replace') },
         { type: 'separator' },
         { role: 'selectAll', label: '全选' }
       ]
@@ -171,18 +217,25 @@ function buildMenu() {
     },
     {
       label: '主题(&T)',
-      submenu: [
-        { label: 'Github', type: 'radio', checked: currentTheme === 'light', click: () => send('theme-light') },
-        { label: 'Night', type: 'radio', checked: currentTheme === 'dark', click: () => send('theme-dark') },
-        { type: 'separator' },
-        { label: '切换亮色 / 暗色', accelerator: 'CmdOrCtrl+Shift+D', click: () => send('toggle-theme') }
-      ]
+      // 用 checkbox 而不是 radio：radio 在 Windows 上会画一个圆点，checkbox 才是左侧打勾
+      // 勾选状态由 currentTheme 决定，每次切主题都重建菜单，等价于单选
+      submenu: THEMES.map((t) => ({
+        label: THEME_LABEL[t],
+        type: 'checkbox' as const,
+        checked: currentTheme === t,
+        click: () => {
+          // 先改状态再重建：点已勾选的项时不能把勾去掉
+          currentTheme = t
+          send('theme:' + t)
+          buildMenu()
+        }
+      }))
     },
     {
       label: '帮助(&H)',
       submenu: [
         { label: '检查更新…', click: () => checkForUpdates(true) },
-        { label: `关于 inkmd v${app.getVersion()}`, enabled: false }
+        { label: `关于 Inkmd v${app.getVersion()}`, enabled: false }
       ]
     }
   ])
@@ -198,8 +251,12 @@ ipcMain.handle('dialog:openFile', async () => {
   return r.canceled ? null : r.filePaths[0]
 })
 
-ipcMain.handle('dialog:openFolder', async () => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })
+ipcMain.handle('dialog:openFolder', async (_e, title?: string) => {
+  const r = await dialog.showOpenDialog(win!, {
+    title: title ?? '打开文件夹',
+    properties: ['openDirectory'],
+    buttonLabel: '选择'
+  })
   return r.canceled ? null : r.filePaths[0]
 })
 
@@ -222,11 +279,40 @@ ipcMain.handle('dialog:confirmDiscard', async () => {
   return (['save', 'discard', 'cancel'] as const)[r.response]
 })
 
-ipcMain.handle('fs:read', (_e, p: string) => fs.readFile(p, 'utf-8'))
+async function readDocument(p: string) {
+  try {
+    const data = await fs.readFile(p)
+    return { content: data.toString('utf-8'), revision: fileRevision(data) }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw err
+  }
+}
 
-ipcMain.handle('fs:write', async (_e, p: string, content: string) => {
-  lastSelfWrite = Date.now()
-  await fs.writeFile(p, content, 'utf-8')
+ipcMain.handle('fs:read', (_e, p: string) => readDocument(p))
+
+const pendingWrites = new Map<string, Promise<unknown>>()
+ipcMain.handle('fs:write', async (_e, p: string, content: string, expectedRevision: string | null) => {
+  const key = resolve(p).toLowerCase()
+  const previous = pendingWrites.get(key) ?? Promise.resolve()
+  const next = previous.catch(() => {}).then(async () => {
+    const tmp = join(dirname(p), `.inkmd-${randomUUID()}.tmp`)
+    try {
+      await fs.writeFile(tmp, content, { encoding: 'utf-8', flag: 'wx' })
+      const current = await readDocument(p)
+      if ((current?.revision ?? null) !== expectedRevision) return { ok: false as const }
+      await fs.rename(tmp, p)
+      return { ok: true as const, revision: fileRevision(content) }
+    } finally {
+      await fs.unlink(tmp).catch(() => {})
+    }
+  })
+  pendingWrites.set(key, next)
+  try {
+    return await next
+  } finally {
+    if (pendingWrites.get(key) === next) pendingWrites.delete(key)
+  }
 })
 
 type TreeNode = { name: string; path: string; children?: TreeNode[] }
@@ -239,8 +325,8 @@ async function readTree(dir: string, depth = 0): Promise<TreeNode[]> {
     if (e.name.startsWith('.') || e.name === 'node_modules') continue
     const p = join(dir, e.name)
     if (e.isDirectory()) {
-      const children = await readTree(p, depth + 1)
-      if (children.length) nodes.push({ name: e.name, path: p, children })
+      // 空目录也要保留，否则「新建目录」建完在树里看不见
+      nodes.push({ name: e.name, path: p, children: await readTree(p, depth + 1) })
     } else if (MD_EXT.includes(extname(e.name).toLowerCase())) {
       nodes.push({ name: e.name, path: p })
     }
@@ -250,17 +336,156 @@ async function readTree(dir: string, depth = 0): Promise<TreeNode[]> {
 
 ipcMain.handle('fs:tree', (_e, dir: string) => readTree(dir))
 
+const folderSearches = new WeakMap<Electron.WebContents, AbortController>()
+ipcMain.handle('fs:searchFolder', async ({ sender }, dir: string, query: string) => {
+  folderSearches.get(sender)?.abort()
+  const pending = new AbortController()
+  folderSearches.set(sender, pending)
+  try {
+    return await searchFolder(dir, query.trim(), MD_EXT, pending.signal)
+  } finally {
+    if (folderSearches.get(sender) === pending) folderSearches.delete(sender)
+  }
+})
+
+// ---------- 新建文件 / 新建目录 ----------
+const INVALID_NAME = /[\\/:*?"<>|]/
+
+async function createEntry(dir: string, rawName: string, kind: 'file' | 'dir') {
+  let name = rawName.trim()
+  if (!name) return { ok: false as const, error: '名称不能为空' }
+  if (name === '.' || name === '..' || INVALID_NAME.test(name))
+    return { ok: false as const, error: '名称不能包含 \\ / : * ? " < > | 这些字符' }
+  if (kind === 'file' && !MD_EXT.includes(extname(name).toLowerCase())) name += '.md'
+  const target = join(dir, name)
+  if (basename(target) !== name) return { ok: false as const, error: '名称不合法' }
+  try {
+    await fs.access(target)
+    return { ok: false as const, error: `「${name}」已经存在` }
+  } catch {
+    // 不存在才继续
+  }
+  try {
+    if (kind === 'dir') await fs.mkdir(target)
+    else await fs.writeFile(target, '', 'utf-8')
+    return { ok: true as const, path: target }
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message }
+  }
+}
+
+ipcMain.handle('fs:newFile', (_e, dir: string, name: string) => createEntry(dir, name, 'file'))
+ipcMain.handle('fs:newDir', (_e, dir: string, name: string) => createEntry(dir, name, 'dir'))
+
+// ---------- 重命名 / 删除 ----------
+function checkName(name: string): string | null {
+  if (!name) return '名称不能为空'
+  if (name === '.' || name === '..' || INVALID_NAME.test(name)) return '名称不能包含 \\ / : * ? " < > | 这些字符'
+  return null
+}
+
+ipcMain.handle('fs:rename', async (_e, oldPath: string, rawName: string) => {
+  let name = rawName.trim()
+  const invalid = checkName(name)
+  if (invalid) return { ok: false as const, error: invalid }
+  let isDir = false
+  try {
+    isDir = (await fs.stat(oldPath)).isDirectory()
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message }
+  }
+  // 文件没写后缀时，沿用原后缀，避免把 a.md 改成 a 之后编辑器不再识别
+  if (!isDir && !extname(name)) {
+    const ext = extname(oldPath)
+    if (ext) name += ext
+  }
+  const target = join(dirname(oldPath), name)
+  if (target === oldPath) return { ok: true as const, path: oldPath }
+  if (basename(target) !== name) return { ok: false as const, error: '名称不合法' }
+  try {
+    await fs.access(target)
+    return { ok: false as const, error: `「${name}」已经存在` }
+  } catch {
+    // 目标不存在才继续
+  }
+  try {
+    await fs.rename(oldPath, target)
+    return { ok: true as const, path: target }
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message }
+  }
+})
+
+// 删到回收站，不做不可恢复的硬删除
+ipcMain.handle('fs:delete', async (_e, p: string) => {
+  try {
+    await shell.trashItem(p)
+    return { ok: true as const }
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message }
+  }
+})
+
+// 默认工作目录：文档\inkmd，第一次用到时自动创建（没有打开任何文件夹时新建就落在这里）
+ipcMain.handle('workspace:default', async () => {
+  const dir = join(app.getPath('documents'), 'inkmd')
+  await fs.mkdir(dir, { recursive: true })
+  return dir
+})
+
 // 监听所有打开的标签对应的文件
 ipcMain.handle('fs:watch', async (_e, paths: string[]) => {
   await watcher?.close()
   watcher = null
   if (!paths.length) return
   watcher = chokidar.watch(paths, { ignoreInitial: true })
-  watcher.on('change', (p) => {
-    if (Date.now() - lastSelfWrite < 1000) return // 忽略自己保存触发的变化
+  // change：普通写入；add：外部工具用「临时文件 + 改名」保存时只会发 add，不能漏
+  const notify = (p: string) => {
     win?.webContents.send('file-changed', p)
-  })
+  }
+  watcher.on('change', notify)
+  watcher.on('add', notify)
+  watcher.on('unlink', notify)
 })
+
+// ---------- 崩溃恢复：未保存内容的会话快照 ----------
+const sessionPath = () => join(app.getPath('userData'), 'session.json')
+
+ipcMain.handle('session:save', async (_e, data: unknown) => {
+  const p = sessionPath()
+  const tmp = `${p}.tmp`
+  await fs.mkdir(dirname(p), { recursive: true })
+  await fs.writeFile(tmp, JSON.stringify(data), 'utf-8')
+  await fs.rename(tmp, p)
+})
+
+ipcMain.handle('session:read', async () => {
+  try {
+    return JSON.parse(await fs.readFile(sessionPath(), 'utf-8'))
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('session:clear', async () => {
+  await fs.unlink(sessionPath()).catch(() => {})
+})
+
+ipcMain.handle('dialog:confirmRestore', async (_e, count: number, at: number) => {
+  const when = at ? new Date(at).toLocaleString('zh-CN', { hour12: false }) : ''
+  const r = await dialog.showMessageBox(win!, {
+    type: 'question',
+    buttons: ['恢复', '丢弃'],
+    defaultId: 0,
+    cancelId: 1,
+    title: '恢复未保存的内容',
+    message: `发现 ${count} 个未保存的文档`,
+    detail: `${when ? `上次记录时间：${when}\n` : ''}可能是上次没有正常退出。恢复后这些内容会作为未保存的标签打开，确认无误再保存。`
+  })
+  return r.response === 0
+})
+
+ipcMain.handle('autosave:get', () => autoSaveEnabled)
 
 // 粘贴图片：存到 md 同级 assets/ 下，返回相对路径
 ipcMain.handle('fs:saveImage', async (_e, docPath: string, data: ArrayBuffer, ext: string) => {
@@ -272,30 +497,6 @@ ipcMain.handle('fs:saveImage', async (_e, docPath: string, data: ArrayBuffer, ex
 })
 
 // ---------- 导出 ----------
-function toHtmlDoc(md: string, title: string, docPath: string | null) {
-  let body = marked.parse(md, { async: false }) as string
-  if (docPath) {
-    // 相对图片改成绝对 file:// 路径，导出后也能显示
-    body = body.replace(/(<img[^>]+src=")([^"]+)"/g, (m, pre, src) => {
-      if (/^(https?:|data:|file:)/.test(src)) return m
-      const abs = isAbsolute(src) ? src : join(dirname(docPath), decodeURI(src))
-      return `${pre}${pathToFileURL(abs).href}"`
-    })
-  }
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${title}</title>
-<style>
-body{max-width:860px;margin:40px auto;padding:0 24px;font:16px/1.75 'Segoe UI','Microsoft YaHei',sans-serif;color:#222}
-h1,h2{border-bottom:1px solid #eee;padding-bottom:.3em}
-pre{background:#f6f8fa;padding:14px;border-radius:6px;overflow:auto}
-code{font-family:Consolas,'Cascadia Code',monospace;font-size:.9em}
-:not(pre)>code{background:#f0f0f0;padding:2px 5px;border-radius:4px}
-blockquote{margin:0;padding:0 1em;color:#666;border-left:4px solid #ddd}
-table{border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px 12px}
-img{max-width:100%}
-@media print{body{margin:0}pre{white-space:pre-wrap}}
-</style></head><body>${body}</body></html>`
-}
-
 ipcMain.handle('export', async (_e, kind: 'html' | 'pdf', md: string, docPath: string | null) => {
   const base = docPath ? basename(docPath).replace(/\.(md|markdown)$/i, '') : 'untitled'
   const r = await dialog.showSaveDialog(win!, {
@@ -303,31 +504,36 @@ ipcMain.handle('export', async (_e, kind: 'html' | 'pdf', md: string, docPath: s
     filters: [{ name: kind.toUpperCase(), extensions: [kind] }]
   })
   if (r.canceled || !r.filePath) return false
-  const html = toHtmlDoc(md, base, docPath)
+  const { html, missing } = await makeExportHtml(md, base, docPath)
   if (kind === 'html') {
     await fs.writeFile(r.filePath, html, 'utf-8')
   } else {
-    const tmp = join(app.getPath('temp'), `inkmd-export-${Date.now()}.html`)
-    await fs.writeFile(tmp, html, 'utf-8')
+    const tmp = join(app.getPath('temp'), `inkmd-export-${randomUUID()}.html`)
     const pdfWin = new BrowserWindow({ show: false })
-    await pdfWin.loadFile(tmp)
-    const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
-    pdfWin.destroy()
-    await fs.writeFile(r.filePath, pdf)
-    fs.unlink(tmp).catch(() => {})
+    try {
+      await fs.writeFile(tmp, html, 'utf-8')
+      await pdfWin.loadFile(tmp)
+      await pdfWin.webContents.executeJavaScript('document.fonts.ready.then(() => undefined)')
+      const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+      await fs.writeFile(r.filePath, pdf)
+    } finally {
+      pdfWin.destroy()
+      await fs.unlink(tmp).catch(() => {})
+    }
   }
   shell.showItemInFolder(r.filePath)
-  return true
+  return { missing }
 })
 
 // 让 Windows 标题栏、菜单栏跟随软件主题（亮色时是白色标题栏，和 Typora 一致）
-ipcMain.on('theme:set', (_e, t: 'dark' | 'light') => {
-  nativeTheme.themeSource = t
-  if (currentTheme !== t) {
-    currentTheme = t
+ipcMain.on('theme:set', (_e, t: string) => {
+  const theme: ThemeId = (THEMES as readonly string[]).includes(t) ? (t as ThemeId) : 'github'
+  nativeTheme.themeSource = theme === 'night' ? 'dark' : 'light'
+  if (currentTheme !== theme) {
+    currentTheme = theme
     buildMenu()
   }
-  win?.setBackgroundColor(t === 'dark' ? '#1f1f1f' : '#ffffff')
+  win?.setBackgroundColor(THEME_BG[theme])
 })
 
 ipcMain.handle('theme:system', () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'))
@@ -375,7 +581,7 @@ async function askInstall(version: string) {
     cancelId: 1,
     title: '更新已就绪',
     message: `v${version} 已下载完成`,
-    detail: '点「重启安装」会关闭 inkmd 并安装新版本，未保存的文档会先询问你。选「稍后」可以在帮助菜单里再次安装。'
+    detail: '点「重启安装」会关闭 Inkmd 并安装新版本，未保存的文档会先询问你。选「稍后」可以在帮助菜单里再次安装。'
   })
   if (r.response === 0) {
     installOnClose = true
@@ -448,6 +654,9 @@ function isNewer(latest: string, current: string) {
   }
   return false
 }
+
+// Windows 任务栏分组标识，与 electron-builder 的 appId 保持一致；不设会让开发态窗口挂在 Electron 名下
+if (process.platform === 'win32') app.setAppUserModelId('com.kxilong.inkmd')
 
 app.whenReady().then(() => {
   protocol.handle('localfile', (req) => {

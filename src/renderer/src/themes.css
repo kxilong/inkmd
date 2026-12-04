@@ -1,0 +1,136 @@
+/* ---------- 五套主题：规格参照 Typora 内置主题（Github / Newsprint / Night / Pixyll / Whitey） ----------
+   变量分三组：
+   1) UI 框架色（--bg / --side / --text …）挂在 body 上，侧栏、标签栏、底栏共用
+   2) 文档排版色（--md-*）挂在 #editor .milkdown 上，覆盖 typora.css 里的默认值
+   3) Crepe 组件色（--crepe-color-*）同层覆盖，让斜杠菜单、代码块、表格等弹层跟着换色
+   光标颜色单独用 --caret：Crepe 用虚拟光标，默认取 --crepe-color-outline 的浅灰，白底上几乎看不见 */
+
+:root,
+body.theme-github {
+  --bg: #fff; --side: #fafafa; --border: #eee; --text: #333; --muted: #8a8a8a;
+  --hover: #f0f0f0; --active-bg: #eaeaea; --active-fg: #222; --accent: #333; --tab: #fafafa;
+  --caret: #333;
+}
+:root #editor .milkdown,
+body.theme-github #editor .milkdown {
+  --md-text: #333; --md-heading: #222; --md-rule: #eee; --md-quote: #777; --md-quote-bar: #dfe2e5;
+  --md-table-border: #dfe2e5; --md-table-head: #f6f8fa; --md-table-zebra: #f8f8f8;
+  --md-code-bg: #f3f4f4; --md-code-text: #333; --md-link: #4183c4;
+  --crepe-color-surface: #f7f7f7; --crepe-color-surface-low: #ededed;
+  --crepe-color-on-surface: #1c1c1c; --crepe-color-on-surface-variant: #4d4d4d;
+  --crepe-color-primary: #333; --crepe-color-secondary: #cfcfcf; --crepe-color-on-secondary: #000;
+  --crepe-color-inverse: #f0f0f0; --crepe-color-on-inverse: #1a1a1a;
+  --crepe-color-hover: #e0e0e0; --crepe-color-selected: #d5d5d5; --crepe-color-error: #ba1a1a;
+}
+
+/* Newsprint：米黄纸面 + 深棕衬线字，链接墨蓝 */
+body.theme-newsprint {
+  --bg: #f3f2ee; --side: #eeece6; --border: #ddd9cf; --text: #1f0909; --muted: #7c7368;
+  --hover: #e7e3da; --active-bg: #ddd8cd; --active-fg: #1f0909; --accent: #1f0909; --tab: #eeece6;
+  --caret: #1f0909;
+}
+body.theme-newsprint #editor .milkdown {
+  --md-text: #1f0909; --md-heading: #1f0909; --md-rule: #c5c5c5; --md-quote: #5b4a45; --md-quote-bar: #c5c5c5;
+  --md-table-border: #c5c5c5; --md-table-head: #dadada; --md-table-zebra: #e8e7e7;
+  --md-code-bg: #dadada; --md-code-text: #1f0909; --md-link: #065588;
+  --crepe-font-default: 'PT Serif', Georgia, 'Songti SC', SimSun, serif;
+  --crepe-font-title: var(--crepe-font-default);
+  --crepe-color-surface: #eeece6; --crepe-color-surface-low: #e8e5dd;
+  --crepe-color-on-surface: #1f0909; --crepe-color-on-surface-variant: #5b4a45;
+  --crepe-color-primary: #1f0909; --crepe-color-secondary: #cfc9bd; --crepe-color-on-secondary: #1f0909;
+  --crepe-color-inverse: #2b2620; --crepe-color-on-inverse: #f3f2ee;
+  --crepe-color-hover: #e3ded3; --crepe-color-selected: #d8d2c6; --crepe-color-error: #b3282d;
+}
+body.theme-newsprint #editor .milkdown .ProseMirror h1,
+body.theme-newsprint #editor .milkdown .ProseMirror h2 { font-weight: 600; }
+
+/* Night：夜读深灰蓝，字色偏冷 */
+body.theme-night {
+  --bg: #363b40; --side: #2e3033; --border: #474d54; --text: #b8bfc6; --muted: #8d949b;
+  --hover: #3f454b; --active-bg: #2b2e31; --active-fg: #fff; --accent: #b8bfc6; --tab: #2e3033;
+  --caret: #e8eef4;
+}
+body.theme-night #editor .milkdown {
+  --md-text: #b8bfc6; --md-heading: #dedede; --md-rule: #474d54; --md-quote: #9aa0a6; --md-quote-bar: #565c64;
+  --md-table-border: #474d54; --md-table-head: #2f3438; --md-table-zebra: #31363b;
+  --md-code-bg: #2b2f35; --md-code-text: #d7dde3; --md-link: #6dc1e7;
+  --crepe-font-title: 'Lucida Grande', Corbel, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --crepe-color-surface: #2e3033; --crepe-color-surface-low: #26292b;
+  --crepe-color-on-surface: #d3d8dd; --crepe-color-on-surface-variant: #9aa1a8;
+  --crepe-color-primary: #6dc1e7; --crepe-color-secondary: #4a5057; --crepe-color-on-secondary: #d3d8dd;
+  --crepe-color-inverse: #e8e8e8; --crepe-color-on-inverse: #2b2e31;
+  --crepe-color-hover: #3f454b; --crepe-color-selected: #4a5057; --crepe-color-error: #f1908e;
+}
+
+/* Pixyll：衬线正文 + 无衬线标题，紫色链接，表格用重墨线 */
+body.theme-pixyll {
+  --bg: #fff; --side: #fafafa; --border: #e8e8e8; --text: #333; --muted: #7a7a7a;
+  --hover: #f1f1f1; --active-bg: #ebebeb; --active-fg: #222; --accent: #463f5c; --tab: #fafafa;
+  --caret: #333;
+}
+body.theme-pixyll #editor .milkdown {
+  --md-text: #333; --md-heading: #333; --md-rule: #e0e0e0; --md-quote: #555; --md-quote-bar: #7a7a7a;
+  --md-table-border: #333; --md-table-head: #fff; --md-table-zebra: #fff;
+  --md-code-bg: #fbfbfb; --md-code-text: #7a7a7a; --md-link: #463f5c;
+  --crepe-font-default: Merriweather, Georgia, 'Songti SC', SimSun, serif;
+  --crepe-font-title: Lato, 'Helvetica Neue', Helvetica, 'Microsoft YaHei', sans-serif;
+  --crepe-color-surface: #f7f7f7; --crepe-color-surface-low: #ededed;
+  --crepe-color-on-surface: #1c1c1c; --crepe-color-on-surface-variant: #4d4d4d;
+  --crepe-color-primary: #463f5c; --crepe-color-secondary: #cfcfcf; --crepe-color-on-secondary: #000;
+  --crepe-color-inverse: #f0f0f0; --crepe-color-on-inverse: #1a1a1a;
+  --crepe-color-hover: #e6e6e6; --crepe-color-selected: #d9d9d9; --crepe-color-error: #ba1a1a;
+}
+body.theme-pixyll #editor .milkdown .ProseMirror h1,
+body.theme-pixyll #editor .milkdown .ProseMirror h2 { border-bottom: none; padding-bottom: 0; }
+body.theme-pixyll #editor .milkdown .ProseMirror blockquote { font-style: italic; }
+
+/* Whitey：纯黑白排版，标题居中、细体，h2 居中短线 */
+body.theme-whitey {
+  --bg: #fefefe; --side: #fafafa; --border: #e3e3e3; --text: #333; --muted: #999;
+  --hover: #f2f2f2; --active-bg: #ececec; --active-fg: #111; --accent: #2f2f2f; --tab: #fafafa;
+  --caret: #111;
+}
+body.theme-whitey #editor .milkdown {
+  --md-text: #333; --md-heading: #2f2f2f; --md-rule: #ddd; --md-quote: #666; --md-quote-bar: #ddd;
+  --md-table-border: #ddd; --md-table-head: #fafafa; --md-table-zebra: #fbfbfb;
+  --md-code-bg: #fff; --md-code-text: #444; --md-link: #2484c1;
+  --crepe-font-default: Vollkorn, Palatino, Georgia, 'Songti SC', SimSun, serif;
+  --crepe-font-title: var(--crepe-font-default);
+  --crepe-color-surface: #f7f7f7; --crepe-color-surface-low: #efefef;
+  --crepe-color-on-surface: #1c1c1c; --crepe-color-on-surface-variant: #4d4d4d;
+  --crepe-color-primary: #2f2f2f; --crepe-color-secondary: #cfcfcf; --crepe-color-on-secondary: #000;
+  --crepe-color-inverse: #f0f0f0; --crepe-color-on-inverse: #1a1a1a;
+  --crepe-color-hover: #e8e8e8; --crepe-color-selected: #dcdcdc; --crepe-color-error: #ba1a1a;
+}
+body.theme-whitey #editor .milkdown .ProseMirror h1,
+body.theme-whitey #editor .milkdown .ProseMirror h2,
+body.theme-whitey #editor .milkdown .ProseMirror h3 {
+  text-align: center;
+  font-weight: 400;
+  border-bottom: none;
+  padding-bottom: 0;
+}
+body.theme-whitey #editor .milkdown .ProseMirror h2::after {
+  content: '';
+  display: block;
+  width: 100px;
+  height: 1px;
+  margin: 0.35em auto 0;
+  background: #2f2f2f;
+}
+
+/* ---------- 光标可见性 ----------
+   Crepe 开启虚拟光标后会把原生 caret 设为透明，虚拟光标颜色默认取 --crepe-color-outline（#a8a8a8），
+   在白底文档里几乎找不到，这里统一换成各主题的正文色 */
+#editor .milkdown .ProseMirror { --prosemirror-virtual-cursor-color: var(--caret); }
+#editor .milkdown .ProseMirror .prosemirror-virtual-cursor { border-left-width: 2px; }
+/* 源码模式的 textarea 用原生光标，暗色主题下默认黑色同样看不见 */
+#source { caret-color: var(--caret); }
+
+/* ---------- 目录树图标颜色 ---------- */
+:root,
+body.theme-github { --tree-folder: #6f90b8; --tree-file: #98a1ab; }
+body.theme-newsprint { --tree-folder: #8a7860; --tree-file: #a29585; }
+body.theme-night { --tree-folder: #7ea7cf; --tree-file: #8b9299; }
+body.theme-pixyll { --tree-folder: #6b7fa8; --tree-file: #9a9a9a; }
+body.theme-whitey { --tree-folder: #8c8c8c; --tree-file: #a0a0a0; }

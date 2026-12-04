@@ -1,5 +1,5 @@
 appId: com.kxilong.inkmd
-productName: inkmd
+productName: Inkmd
 directories:
   output: release
 files:
