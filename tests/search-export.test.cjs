@@ -44,6 +44,33 @@ if (process.versions.electron) {
         item.submenu?.items.some(entry => entry.label === `关于 Inkmd v${app.getVersion()}`)))
       return
     }
+    if (scenario === 'editor-scroll') {
+      const scrollRange = selector => js(`(() => {
+        const element = document.querySelector(${JSON.stringify(selector)})
+        return element.scrollHeight - element.clientHeight
+      })()`)
+      await click('[data-panel=outline]')
+      assert.equal(await scrollRange('#main'), 0, 'blank visual editor has no scroll range')
+      assert.equal(await js("getComputedStyle(document.querySelector('#source')).display"), 'none', 'inactive source editor is out of the layout')
+
+      await click('#btn-source')
+      assert.equal(await scrollRange('#main'), 0, 'blank source mode has no outer scroll range')
+      assert.equal(await scrollRange('#source'), 0, 'blank source mode has no inner scroll range')
+      await click('#btn-source')
+      await until(() => js("!!document.querySelector('.ProseMirror')"), 'return to visual mode')
+
+      wc.send('open-path', path.join(docs, '首页.md'))
+      await until(() => js("document.querySelector('.ProseMirror')?.textContent.includes('目录目标')"), 'open short document')
+      assert.equal(await scrollRange('#main'), 0, 'short visual document also fits without scrolling')
+
+      wc.send('open-path', path.join(docs, '目录.md'))
+      await until(() => js("!!document.querySelector('.ProseMirror h2')"), 'open long document')
+      assert.ok(await scrollRange('#main') > 0, 'long visual document can scroll')
+      await click('#btn-source')
+      assert.equal(await scrollRange('#main'), 0, 'long source document does not create a second scrollbar')
+      assert.ok(await scrollRange('#source') > 0, 'long source document can scroll')
+      return
+    }
     if (scenario.startsWith('find-')) {
       wc.send('open-path', path.join(docs, '查找.md'))
       const visible = () => js("document.querySelector('.ProseMirror')?.textContent")
@@ -85,12 +112,23 @@ if (process.versions.electron) {
     if (scenario === 'sidebar-search') {
       const fileNames = () => js("[...document.querySelectorAll('#tree .node.file')].filter(row => row.getClientRects().length).map(row => row.textContent)")
       const headings = () => js("[...document.querySelectorAll('#outline .heading')].map(row => row.textContent)")
+      const visible = selector => js(`!!document.querySelector(${JSON.stringify(selector)})?.getClientRects().length`)
+      const escapeSearch = selector => js(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
       assert.deepEqual(await js("[...document.querySelectorAll('#side-tabs [data-panel]')].map(button => button.textContent)"), ['文件', '大纲'])
+      assert.equal(await visible('#folder-search-form'), false, 'file search stays hidden at startup')
+      assert.equal(await visible('#btn-side-search'), false, 'no search button without a folder')
+      await click('[data-panel=outline]')
+      assert.equal(await visible('#outline-search'), false, 'no search field without headings')
+      assert.equal(await visible('#btn-side-search'), false, 'no search button without headings')
       assert.equal(await js("document.querySelector('#folder-search-mode').value"), 'name', 'name search is the default')
       await click('#btn-open-folder')
       await until(() => js("document.querySelector('#filebar-name').textContent === '文稿'"), 'open test folder')
       const originalFiles = await fileNames()
       assert.ok(!originalFiles.includes('回顾.markdown'), 'nested folder starts collapsed')
+      assert.equal(await visible('#folder-search-form'), false, 'the folder opens in browse mode')
+      await click('#btn-side-search')
+      assert.equal(await visible('#folder-search-form'), true)
+      assert.equal(await js('document.activeElement.id'), 'folder-search-input')
       await setInput('#folder-search-input', ' MARKDOWN ')
       assert.deepEqual(await fileNames(), ['回顾.markdown'], 'name matching reveals collapsed ancestors')
       await click('#tree .node.file')
@@ -98,13 +136,18 @@ if (process.versions.electron) {
       await setInput('#folder-search-input', '目录目标')
       assert.deepEqual(await fileNames(), [])
       assert.match(await js("document.querySelector('#tree').textContent"), /没有匹配/)
-      await setInput('#folder-search-input', '')
-      assert.deepEqual(await fileNames(), originalFiles, 'clearing restores the original tree and expansion state')
+      await escapeSearch('#folder-search-input')
+      assert.equal(await visible('#folder-search-form'), false)
+      assert.deepEqual(await fileNames(), originalFiles, 'closing restores the original tree and expansion state')
 
       wc.send('open-path', path.join(docs, '目录.md'))
       await until(() => js("document.querySelector('.ProseMirror h2')?.textContent === 'Release 记录'"), 'open headings fixture')
       await click('[data-panel=outline]')
       assert.deepEqual(await headings(), ['项目总览', 'Release 记录'])
+      assert.equal(await visible('#outline-search'), false, 'headings open in browse mode')
+      await click('#btn-side-search')
+      assert.equal(await visible('#outline-search'), true)
+      assert.equal(await js('document.activeElement.id'), 'outline-search-input')
       await setInput('#outline-search-input', ' release ')
       assert.deepEqual(await headings(), ['Release 记录'])
       await click('#outline .heading')
@@ -119,6 +162,9 @@ if (process.versions.electron) {
       assert.deepEqual(await headings(), ['Release 记录'])
       await click('#outline .heading')
       assert.ok(await js("document.querySelector('#source').value.slice(document.querySelector('#source').selectionStart).startsWith('## Release 记录')"))
+      await click('#btn-side-search')
+      assert.equal(await visible('#outline-search'), false)
+      assert.deepEqual(await headings(), ['项目总览', 'Release 记录'], 'closing restores all headings')
 
       send('toggle-sidebar')
       await until(() => js("document.body.classList.contains('no-sidebar')"), 'sidebar is hidden')
@@ -130,13 +176,18 @@ if (process.versions.electron) {
       await until(() => js("document.querySelector('#folder-search-mode').value === 'content' && document.activeElement.id === 'folder-search-input'"), 'search shortcut opens and focuses File content search')
       assert.equal(await js("document.querySelector('#side-tabs .on').textContent"), '文件')
       assert.equal(await js("document.body.classList.contains('no-sidebar')"), false)
-      await js("(() => { const mode = document.querySelector('#folder-search-mode'); mode.value = 'name'; mode.dispatchEvent(new Event('change')) })()")
-      assert.deepEqual(await fileNames(), originalFiles, 'switching back to filename mode restores the tree')
+      assert.equal(await visible('#folder-search-form'), true)
+      await click('#btn-side-search')
+      assert.equal(await visible('#folder-search-form'), false)
+      assert.deepEqual(await fileNames(), originalFiles, 'closing content search restores the tree')
+      await click('#btn-side-search')
+      assert.equal(await js("document.querySelector('#folder-search-mode').value"), 'name', 'the regular button opens filename search')
       return
     }
     if (scenario === 'search') {
       await click('#btn-open-folder')
       await until(() => js("document.querySelector('#filebar-name').textContent === '文稿'"), 'open test folder')
+      await click('#btn-side-search')
       await js("(() => { const mode = document.querySelector('#folder-search-mode'); mode.value = 'content'; mode.dispatchEvent(new Event('change')) })()")
       assert.ok(await js("document.querySelector('#folder-search-status').getClientRects().length > 0"), 'content search is visible inside Files')
       await js("document.querySelector('#folder-search-input').value = '目标'; document.querySelector('#folder-search-form').requestSubmit()")
@@ -273,6 +324,7 @@ if (process.versions.electron) {
   }
 
   test('Windows title and About menu use the Inkmd display name', () => runElectron('app-name'))
+  test('the active editor shows a scrollbar only when the document needs it', () => runElectron('editor-scroll'))
   test('source replace keeps offsets after Unicode letters', () => runElectron('find-unicode'))
   test('replace all uses non-overlapping matches', () => runElectron('find-overlap'))
   test('visual replace handles Unicode and matches across inline formatting', () => runElectron('find-visual'))

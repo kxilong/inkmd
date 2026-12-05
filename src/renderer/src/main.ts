@@ -568,6 +568,12 @@ function renderOutline() {
       heads.push({ level: Number(h.tagName[1]), text: h.textContent ?? '', go: () => h.scrollIntoView({ behavior: 'smooth', block: 'start' }) })
     )
   }
+  hasOutlineHeadings = heads.length > 0
+  if (!hasOutlineHeadings) {
+    outlineSearch.hidden = true
+    outlineSearchInput.value = ''
+  }
+  if (sidePanel === 'outline') updateSideSearchButton()
   if (!heads.length) {
     outlineEl.innerHTML = '<div class="empty">没有标题</div>'
     return
@@ -589,6 +595,9 @@ function renderOutline() {
 type SidePanel = 'files' | 'outline'
 type FileSearchMode = 'name' | 'content'
 const panels: SidePanel[] = ['files', 'outline']
+const sideSearchButton = $<HTMLButtonElement>('btn-side-search')
+const folderSearchForm = $<HTMLFormElement>('folder-search-form')
+const outlineSearch = $('outline-search')
 const folderSearchMode = $<HTMLSelectElement>('folder-search-mode')
 const folderSearchInput = $<HTMLInputElement>('folder-search-input')
 const folderSearchResults = $('folder-search-results')
@@ -596,21 +605,84 @@ const folderSearchStatus = $('folder-search-status')
 const fileSearchQueries = { name: '', content: '' }
 let fileSearchMode: FileSearchMode = 'name'
 let folderSearchRequest = 0
+let sidePanel: SidePanel = 'files'
+let hasOutlineHeadings = false
+
+function updateSideSearchButton() {
+  const files = sidePanel === 'files'
+  const search = files ? folderSearchForm : outlineSearch
+  const open = !search.hidden
+  const label = open ? '关闭侧栏搜索' : files ? '搜索文件' : '筛选标题'
+  sideSearchButton.hidden = !open && !(files ? folderTree.length > 0 : hasOutlineHeadings)
+  sideSearchButton.title = label
+  sideSearchButton.setAttribute('aria-label', label)
+  sideSearchButton.setAttribute('aria-expanded', String(open))
+  sideSearchButton.setAttribute('aria-controls', search.id)
+}
+
+function closeSideSearch() {
+  if (sidePanel === 'files' && !folderSearchForm.hidden) {
+    folderSearchForm.hidden = true
+    setFileSearchMode('name')
+    folderSearchInput.value = fileSearchQueries.name = fileSearchQueries.content = ''
+    resetFolderSearch()
+    if (folder) refreshTree()
+  } else if (sidePanel === 'outline' && !outlineSearch.hidden) {
+    outlineSearch.hidden = true
+    outlineSearchInput.value = ''
+    renderOutline()
+  }
+  updateSideSearchButton()
+}
+
+function openFileSearch(mode: FileSearchMode) {
+  showPanel('files')
+  setFileSearchMode(mode)
+  folderSearchForm.hidden = false
+  updateSideSearchButton()
+  folderSearchInput.focus()
+}
 
 function showPanel(name: SidePanel) {
   document.body.classList.remove('no-sidebar')
+  if (sidePanel !== name) closeSideSearch()
+  sidePanel = name
   for (const panel of panels) $(`panel-${panel}`).hidden = name !== panel
   document.querySelectorAll<HTMLButtonElement>('#side-tabs [data-panel]').forEach((button) => {
     const selected = button.dataset.panel === name
     button.classList.toggle('on', selected)
     button.setAttribute('aria-pressed', String(selected))
   })
+  updateSideSearchButton()
   localStorage.setItem('panel', name)
 }
 for (const panel of panels) {
   document.querySelector<HTMLButtonElement>(`#side-tabs [data-panel="${panel}"]`)!.onclick = () => showPanel(panel)
 }
-showPanel(localStorage.getItem('panel') === 'outline' ? 'outline' : 'files')
+sideSearchButton.onclick = () => {
+  const search = sidePanel === 'files' ? folderSearchForm : outlineSearch
+  if (!search.hidden) {
+    closeSideSearch()
+  } else if (sidePanel === 'files') {
+    openFileSearch('name')
+  } else {
+    outlineSearch.hidden = false
+    updateSideSearchButton()
+    outlineSearchInput.focus()
+  }
+}
+for (const search of [folderSearchForm, outlineSearch, sideSearchButton]) {
+  search.addEventListener('keydown', (event) => {
+    const activeSearch = sidePanel === 'files' ? folderSearchForm : outlineSearch
+    if (event.key !== 'Escape' || activeSearch.hidden) return
+    event.preventDefault()
+    event.stopPropagation()
+    closeSideSearch()
+    const fallback = document.querySelector<HTMLButtonElement>('#side-tabs [data-panel].on')
+    if (sideSearchButton.hidden) fallback?.focus()
+    else sideSearchButton.focus()
+  })
+}
 
 function setFileSearchMode(mode: FileSearchMode) {
   if (fileSearchMode === mode) return
@@ -642,7 +714,7 @@ function resetFolderSearch() {
   folderSearchStatus.textContent = folder ? '输入关键词后按回车。' : '请先打开要搜索的文件夹。'
 }
 
-$('folder-search-form').onsubmit = async (event) => {
+folderSearchForm.onsubmit = async (event) => {
   event.preventDefault()
   if (fileSearchMode !== 'content') return
   const request = ++folderSearchRequest
@@ -803,6 +875,7 @@ function showEmptyTree() {
   folderTree = []
   resetFolderSearch()
   treeEl.innerHTML = '<div class="tree-empty">右键可新建，Ctrl+Shift+O 打开文件夹</div>'
+  if (sidePanel === 'files') updateSideSearchButton()
 }
 
 async function loadFolder(dir: string) {
@@ -832,6 +905,7 @@ function refreshTree() {
   treeEl.replaceChildren(tree)
   if (query && !tree.childElementCount) treeEl.innerHTML = '<div class="tree-empty">没有匹配的文件</div>'
   highlightActive()
+  if (sidePanel === 'files') updateSideSearchButton()
 }
 
 const ICON_FOLDER =
@@ -1632,10 +1706,7 @@ api.on('menu', async (cmd: string) => {
     case 'save-as': return saveAs()
     case 'export-html': return exportDoc('html')
     case 'export-pdf': return exportDoc('pdf')
-    case 'search-folder':
-      showPanel('files')
-      setFileSearchMode('content')
-      return folderSearchInput.focus()
+    case 'search-folder': return openFileSearch('content')
     case 'find': return openFind(false)
     case 'replace': return openFind(true)
     case 'find-next': return gotoHit(1)
@@ -1646,7 +1717,7 @@ api.on('menu', async (cmd: string) => {
     case 'toggle-outline': return showPanel($('panel-outline').hidden ? 'outline' : 'files')
     case 'show-outline': return showPanel('outline')
     case 'show-files':
-      setFileSearchMode('name')
+      if (sidePanel === 'files') closeSideSearch()
       return showPanel('files')
     case 'toggle-source': return toggleSource()
   }
@@ -1714,6 +1785,7 @@ $('btn-sidebar').onclick = () => document.body.classList.toggle('no-sidebar')
 $('btn-source').onclick = () => toggleSource()
 
 // ---------- 启动 ----------
+showPanel(localStorage.getItem('panel') === 'outline' ? 'outline' : 'files')
 api.autoSaveState().then((v) => {
   autoSave = v
 })
